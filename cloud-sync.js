@@ -1,0 +1,140 @@
+/* Google Sheets cloud storage for MAP PROJECT CRM (no private credentials in repository). */
+(() => {
+  'use strict';
+  const config = window.MAP_CLOUD_CONFIG || {};
+  const scope = 'https://www.googleapis.com/auth/spreadsheets';
+  const fields = ['id','name','category','location','phone','map','website','social','service','status','followup','quote','paid','notes','created'];
+  const header = [...fields,'revision','updatedAt','deleted'];
+  const settingHeader = ['overallTarget','dailyTarget','revision'];
+  const cols = 'R';
+  let token = '', expires = 0, tokenClient, pending = null;
+  const uid = () => crypto.randomUUID();
+  const valid = () => !!token && Date.now() < expires;
+  function configured() {
+    return /^[\w-]+\.apps\.googleusercontent\.com$/.test(config.clientId || '') &&
+      !config.clientId.startsWith('PASTE_') && /^[\w-]{15,}$/.test(config.spreadsheetId || '') &&
+      !config.spreadsheetId.startsWith('PASTE_');
+  }
+  async function request(path, method='GET', body) {
+    if (!valid()) throw new Error('Google session has expired. Connect Google again.');
+    const response = await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+ encodeURIComponent(config.spreadsheetId)+path,{
+      method, headers:{Authorization:'Bearer '+token, ...(body ? {'Content-Type':'application/json'} : {})},
+      cache:'no-store', ...(body ? {body:JSON.stringify(body)} : {})
+    });
+    if (response.status===401) { token='';expires=0;throw new Error('Google session expired. Connect Google again.'); }
+    const result=await response.json();
+    if(!response.ok) throw new Error(result.error?.message || 'Google Sheets request failed ('+response.status+').');
+    return result;
+  }
+  const range = a => '/values/'+encodeURIComponent(a);
+  const get = a => request(range(a)+'?valueRenderOption=UNFORMATTED_VALUE').then(x=>x.values||[]);
+  const put = (a, values) => request(range(a)+'?valueInputOption=RAW','PUT',{range:a,majorDimension:'ROWS',values});
+  const append = values => request(range('Clients!A:'+cols)+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{majorDimension:'ROWS',values});
+  function checkHeader(actual, expected, tab) {
+    if(expected.some((x,i)=>actual[i]!==x)) throw new Error(tab+' has unexpected headers. Use a new blank tab for this CRM.');
+  }
+  async function initialize() {
+    const meta=await request('?fields=sheets(properties(title,sheetId))');
+    const names=new Set(meta.sheets.map(s=>s.properties.title));
+    const needed=['Clients','Settings'].filter(n=>!names.has(n));
+    if(needed.length) {
+      await request(':batchUpdate','POST',{requests:needed.map(title=>({addSheet:{properties:{title,gridProperties:{frozenRowCount:1}}}}))});
+    }
+    const c=await get('Clients!A1:'+cols+'1');
+    if(!c.length) {
+      const existing=await get('Clients!A:'+cols);
+      if(existing.length)throw new Error('Clients tab has existing data. Use a new blank tab.');
+      await put('Clients!A1:'+cols+'1',[header]);
+    } else checkHeader(c[0],header,'Clients');
+    const s=await get('Settings!A1:C1');
+    if(!s.length) {
+      const existing=await get('Settings!A:C');
+      if(existing.length)throw new Error('Settings tab has existing data. Use a new blank tab.');
+      await put('Settings!A1:C2',[settingHeader,[100,5,uid()]]);
+    } else checkHeader(s[0],settingHeader,'Settings');
+  }
+  function clean(c) {
+    const out={};
+    for (const k of fields) out[k]=['quote','paid'].includes(k)?Number(c[k]||0):String(c[k]??'');
+    if(!out.id||!out.name.trim()||!Number.isFinite(out.quote)||out.quote<0||!Number.isFinite(out.paid)||out.paid<0) throw new Error('Invalid client record.');
+    return out;
+  }
+  function parseRows(values) {
+    if(!values.length)throw new Error('Clients sheet is empty.');
+    checkHeader(values[0],header,'Clients');
+    const result=[],seen=new Set();
+    values.slice(1).forEach((row,i) => {
+      if(!row.some(x=>x!==''&&x!==null&&x!==undefined))return;
+      const data=clean(Object.fromEntries(fields.map((k,j)=>[k,row[j]??''])));
+      if(seen.has(data.id))throw new Error('Duplicate client IDs in sheet. Resolve before editing.');
+      seen.add(data.id);
+      result.push({...data,_rev:String(row[15]||''),_updated:String(row[16]||''),_deleted:row[17]===true||String(row[17]).toLowerCase()==='true',_row:i+2});
+    });
+    return result;
+  }
+  async function records(){return parseRows(await get('Clients!A:'+cols))}
+  async function read() {
+    const [all,s]=await Promise.all([records(),get('Settings!A1:C2')]);
+    checkHeader(s[0]||[],settingHeader,'Settings');
+    const r=s[1]||[];
+    return {clients:all.filter(c=>!c._deleted),target:Math.max(1,Math.min(100000,Number(r[0])||100)),daily:Math.max(1,Math.min(10000,Number(r[1])||5)),_settingsRev:String(r[2]||'')};
+  }
+  const rowFor=(c,deleted=false)=>{const data=clean(c);return [...fields.map(k=>data[k]),uid(),new Date().toISOString(),deleted];};
+  const signature=c=>JSON.stringify(fields.map(k=>clean(c)[k]));
+  async function saveClient(next,original) {
+    const data=clean(next),all=await records(),found=all.find(c=>c.id===data.id);
+    if(!original) {
+      if(found) {
+        if(!found._deleted&&signature(found)===signature(data))return;
+        throw new Error('This client ID already exists. Refresh or open the existing record.');
+      }
+      await append([rowFor(data)]);return;
+    }
+    if(!found||found._deleted)throw new Error('Client was deleted on another device. Close the form and refresh.');
+    if(found._rev!==original._rev||signature(found)!==signature(original)) {
+      if(signature(found)===signature(data))return;
+      throw new Error('This client changed on another device. Close the form, refresh and reopen before editing.');
+    }
+    await put('Clients!A'+found._row+':'+cols+found._row,[rowFor(data)]);
+  }
+  async function remove(original) {
+    const found=(await records()).find(c=>c.id===original.id);
+    if(!found||found._deleted)return;
+    if(found._rev!==original._rev||signature(found)!==signature(original))throw new Error('Client changed on another device. Refresh and try again.');
+    await put('Clients!A'+found._row+':'+cols+found._row,[rowFor(found,true)]);
+  }
+  async function saveSettings(target,daily,originalRev) {
+    if(!Number.isInteger(target)||target<1||target>100000||!Number.isInteger(daily)||daily<1||daily>10000)throw new Error('Invalid targets.');
+    const current=await get('Settings!A1:C2');
+    checkHeader(current[0]||[],settingHeader,'Settings');
+    if(String(current[1]?.[2]||'')!==originalRev)throw new Error('Settings changed on another device. Refresh and try again.');
+    await put('Settings!A2:C2',[[target,daily,uid()]]);
+  }
+  async function importMissing(clients) {
+    const all=await records(),known=new Set(all.map(c=>c.id)),pending=[];
+    for(const c of clients){const data=clean(c);if(!known.has(data.id)){pending.push(rowFor(data));known.add(data.id);}}
+    for(let i=0;i<pending.length;i+=100)await append(pending.slice(i,i+100));
+    return {added:pending.length,skipped:clients.length-pending.length};
+  }
+  function authorize() {
+    if(!configured())return Promise.reject(new Error('Fill in cloud-config.js with your OAuth client ID and spreadsheet ID first.'));
+    if(!window.google?.accounts?.oauth2)return Promise.reject(new Error('Google sign-in is not loaded. Refresh and try again.'));
+    if(pending)return Promise.reject(new Error('Google sign-in is already in progress.'));
+    return new Promise((resolve,reject)=>{
+      pending={resolve,reject};
+      const fail=e=>{const p=pending;pending=null;p?.reject(new Error(e?.message||e?.type||'Google authorization was cancelled.'));};
+      try{
+        tokenClient=google.accounts.oauth2.initTokenClient({client_id:config.clientId,scope,include_granted_scopes:false,error_callback:fail,
+          callback:r=>{
+            const p=pending;pending=null;
+            if(!p)return;
+            if(r.error||!r.access_token||!google.accounts.oauth2.hasGrantedAllScopes(r,scope)){p.reject(new Error(r.error_description||r.error||'Google Sheets permission was not granted.'));return;}
+            token=r.access_token;expires=Date.now()+Math.max(0,Number(r.expires_in||3600)-60)*1000;p.resolve();
+          }});
+        tokenClient.requestAccessToken({prompt:'select_account'});
+      }catch(e){fail(e);}
+    });
+  }
+  function disconnect(){token='';expires=0;pending=null;}
+  window.MapCloud={configured,valid,authorize,initialize,read,saveClient,remove,saveSettings,importMissing,disconnect,uid,sheetUrl:()=> 'https://docs.google.com/spreadsheets/d/'+encodeURIComponent(config.spreadsheetId)+'/edit',refreshSeconds:Math.max(10,Number(config.refreshSeconds)||20)};
+})();
