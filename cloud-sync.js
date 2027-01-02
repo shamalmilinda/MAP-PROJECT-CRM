@@ -233,6 +233,62 @@
   function portalUrl(){
     try{const u=new URL(config.portalUrl);return u.protocol==='https:'&&u.hostname==='script.google.com'&&/^\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(u.pathname)&&!u.search&&!u.hash?u.href:'';}catch{return '';}
   }
+  // Per-project delivery, separate from existing Projects and internal file URLs.
+  const deliveryHeader=['projectId','driveUrl','notice','releasedAt','expiresAt','enabled','revision'];
+  const defaultDeliveryNotice='Please download your project files within {hours} hours of release. Download access through this portal will automatically expire after that period.';
+  const legacyDeliveryNotice=defaultDeliveryNotice.replace('{hours}','48');
+  const deliveryHourMs=60*60*1000;
+  const deliveryHours=(r)=>{const h=(r.expiresAt-r.releasedAt)/deliveryHourMs;return Number.isInteger(h)&&h>=1&&h<=720?h:48;};
+  function validDriveUrl(value){
+    return /^https:\/\/drive\.google\.com\/(?:file\/d\/[A-Za-z0-9_-]+(?:\/view)?|drive\/(?:u\/\d+\/)?folders\/[A-Za-z0-9_-]+|open\?id=[A-Za-z0-9_-]+)(?:[?&][A-Za-z0-9_%-]+=[A-Za-z0-9_.%~-]+(?:&[A-Za-z0-9_%-]+=[A-Za-z0-9_.%~-]+)*)?$/.test(value);
+  }
+  async function deliveryRecords(){
+    const meta=await request('?fields=sheets(properties(title))');
+    if(!meta.sheets.some(s=>s.properties.title==='Deliveries')){
+      try{await request(':batchUpdate','POST',{requests:[{addSheet:{properties:{title:'Deliveries',gridProperties:{frozenRowCount:1}}}}]});}
+      catch(e){const latest=await request('?fields=sheets(properties(title))');if(!latest.sheets.some(s=>s.properties.title==='Deliveries'))throw e;}
+    }
+    let rows=await get('Deliveries!A:G');
+    if(!rows.length){await put('Deliveries!A1:G1',[deliveryHeader]);rows=[deliveryHeader];}
+    checkHeader(rows[0],deliveryHeader,'Deliveries');
+    const seen=new Set(),out=[];
+    rows.slice(1).forEach((r,i)=>{
+      if(!r.some(v=>v!==''&&v!==null&&v!==undefined))return;
+      const projectId=String(r[0]||'');
+      if(!projectId||seen.has(projectId))throw new Error('Duplicate or invalid project ID in Deliveries. Resolve before editing.');
+      seen.add(projectId);
+      out.push({projectId,url:String(r[1]||''),notice:String(r[2]||''),releasedAt:Number(r[3]||0),expiresAt:Number(r[4]||0),enabled:r[5]===true||String(r[5]).toLowerCase()==='true',revision:String(r[6]||''),row:i+2});
+    });
+    return out;
+  }
+  const blankDelivery=id=>({projectId:id,url:'',notice:defaultDeliveryNotice,releasedAt:0,expiresAt:0,enabled:false,revision:''});
+  async function deliveryInfo(id){const r=(await deliveryRecords()).find(r=>r.projectId===id)||blankDelivery(id);return {...r,notice:r.notice===legacyDeliveryNotice?defaultDeliveryNotice:r.notice,hours:deliveryHours(r)};}
+  async function saveDelivery(id,input,original,action){
+    if(!['save','release','disable'].includes(action))throw new Error('Invalid delivery action.');
+    const p=(await projectRecords()).find(p=>p.id===id);
+    if(!p||p._deleted)throw new Error('Project no longer exists.');
+    if(action==='release'){
+      const c=(await records()).find(c=>c.id===p.clientId);
+      if(!c||c._deleted||!['Confirmed','Completed'].includes(c.status)||!['Completed','Delivered'].includes(p.status))throw new Error('Confirm the client and complete the project before releasing files.');
+    }
+    const current=await deliveryInfo(id);
+    if(current.revision!==original.revision)throw new Error('Delivery changed on another device. Close and reopen the dialog.');
+    let url=String(input.url||'').trim(),notice=String(input.notice??'').trim();
+    if(url.length>2048||(url&&!validDriveUrl(url)))throw new Error('Use a valid HTTPS Google Drive file or folder link.');
+    if(notice.length>500)throw new Error('Notice must be at most 500 characters.');
+    if(action==='release'&&!url)throw new Error('Enter a Google Drive link first.');
+    const hours=Number(input.hours??current.hours??48);
+    if(action==='release'&&(!Number.isInteger(hours)||hours<1||hours>720))throw new Error('Choose a whole number from 1 to 720 hours.');
+    let releasedAt=current.releasedAt,expiresAt=current.expiresAt,enabled=current.enabled;
+    if(action==='release'){releasedAt=Date.now();expiresAt=releasedAt+hours*deliveryHourMs;enabled=true;}
+    else if(action==='disable'||url!==current.url||!url){enabled=false;}
+    const revision=uid(),row=[id,url,notice,releasedAt,expiresAt,enabled,revision];
+    if(current.row)await put('Deliveries!A'+current.row+':G'+current.row,[row]);
+    else await request(range('Deliveries!A:G')+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{majorDimension:'ROWS',values:[row]});
+    const saved=await deliveryInfo(id);
+    if(saved.revision!==revision)throw new Error('Delivery changed concurrently. Close and reopen to check.');
+    return saved;
+  }
   function authorize() {
     if(!configured())return Promise.reject(new Error('Fill in cloud-config.js with your OAuth client ID and spreadsheet ID first.'));
     if(!window.google?.accounts?.oauth2)return Promise.reject(new Error('Google sign-in is not loaded. Refresh and try again.'));
@@ -253,5 +309,5 @@
     });
   }
   function disconnect(){token='';expires=0;pending=null;}
-  window.MapCloud={configured,valid,authorize,initialize,read,saveClient,remove,saveSettings,importMissing,saveProject,removeProject,importProjects,cleanProject,portalInfo,portalGrant,portalRevoke,portalUrl,disconnect,uid,sheetUrl:()=> 'https://docs.google.com/spreadsheets/d/'+encodeURIComponent(config.spreadsheetId)+'/edit',refreshSeconds:Math.max(10,Number(config.refreshSeconds)||20)};
+  window.MapCloud={configured,valid,authorize,initialize,read,saveClient,remove,saveSettings,importMissing,saveProject,removeProject,importProjects,cleanProject,portalInfo,portalGrant,portalRevoke,portalUrl,deliveryInfo,saveDelivery,disconnect,uid,sheetUrl:()=> 'https://docs.google.com/spreadsheets/d/'+encodeURIComponent(config.spreadsheetId)+'/edit',refreshSeconds:Math.max(10,Number(config.refreshSeconds)||20)};
 })();
