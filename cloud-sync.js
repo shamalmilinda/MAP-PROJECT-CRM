@@ -6,6 +6,10 @@
   const fields = ['id','name','category','location','phone','map','website','social','service','status','followup','quote','paid','notes','created'];
   const header = [...fields,'revision','updatedAt','deleted'];
   const settingHeader = ['overallTarget','dailyTarget','revision'];
+  const projectFields = ['id','clientId','clientName','name','service','status','start','deadline','progress','price','advance','files','notes','created'];
+  const projectHeader = [...projectFields,'revision','updatedAt','deleted'];
+  const projectCols = 'Q';
+  const projectStatuses = ['Pending','In Progress','On Hold','Under Review','Completed','Delivered','Cancelled'];
   const cols = 'R';
   let token = '', expires = 0, tokenClient, pending = null;
   const uid = () => crypto.randomUUID();
@@ -36,9 +40,10 @@
   async function initialize() {
     const meta=await request('?fields=sheets(properties(title,sheetId))');
     const names=new Set(meta.sheets.map(s=>s.properties.title));
-    const needed=['Clients','Settings'].filter(n=>!names.has(n));
+    const needed=['Clients','Settings','Projects'].filter(n=>!names.has(n));
     if(needed.length) {
-      await request(':batchUpdate','POST',{requests:needed.map(title=>({addSheet:{properties:{title,gridProperties:{frozenRowCount:1}}}}))});
+      try { await request(':batchUpdate','POST',{requests:needed.map(title=>({addSheet:{properties:{title,gridProperties:{frozenRowCount:1}}}}))}); }
+      catch(err){const latest=await request('?fields=sheets(properties(title,sheetId))');if(!needed.every(n=>latest.sheets.some(s=>s.properties.title===n)))throw err;}
     }
     const c=await get('Clients!A1:'+cols+'1');
     if(!c.length) {
@@ -52,6 +57,12 @@
       if(existing.length)throw new Error('Settings tab has existing data. Use a new blank tab.');
       await put('Settings!A1:C2',[settingHeader,[100,5,uid()]]);
     } else checkHeader(s[0],settingHeader,'Settings');
+    const pr=await get('Projects!A1:'+projectCols+'1');
+    if(!pr.length){
+      const existing=await get('Projects!A:'+projectCols);
+      if(existing.length)throw new Error('Projects tab contains data without the CRM headers. No data was overwritten.');
+      await put('Projects!A1:'+projectCols+'1',[projectHeader]);
+    }else checkHeader(pr[0],projectHeader,'Projects');
   }
   function clean(c) {
     const out={};
@@ -74,10 +85,10 @@
   }
   async function records(){return parseRows(await get('Clients!A:'+cols))}
   async function read() {
-    const [all,s]=await Promise.all([records(),get('Settings!A1:C2')]);
+    const [all,s,projects]=await Promise.all([records(),get('Settings!A1:C2'),projectRecords()]);
     checkHeader(s[0]||[],settingHeader,'Settings');
     const r=s[1]||[];
-    return {clients:all.filter(c=>!c._deleted),target:Math.max(1,Math.min(100000,Number(r[0])||100)),daily:Math.max(1,Math.min(10000,Number(r[1])||5)),_settingsRev:String(r[2]||'')};
+    return {clients:all.filter(c=>!c._deleted),projects:projects.filter(p=>!p._deleted),target:Math.max(1,Math.min(100000,Number(r[0])||100)),daily:Math.max(1,Math.min(10000,Number(r[1])||5)),_settingsRev:String(r[2]||'')};
   }
   const rowFor=(c,deleted=false)=>{const data=clean(c);return [...fields.map(k=>data[k]),uid(),new Date().toISOString(),deleted];};
   const signature=c=>JSON.stringify(fields.map(k=>clean(c)[k]));
@@ -116,6 +127,64 @@
     for(let i=0;i<pending.length;i+=100)await append(pending.slice(i,i+100));
     return {added:pending.length,skipped:clients.length-pending.length};
   }
+  // Projects use a separate sheet: existing Clients and Settings schema remain unchanged.
+  function cleanProject(input) {
+    const p={};
+    for(const k of projectFields)p[k]=['progress','price','advance'].includes(k)?Number(input[k]||0):String(input[k]??'');
+    if(!p.id||!p.clientId||!p.name.trim()||!projectStatuses.includes(p.status))throw new Error('Invalid project ID, name or status.');
+    if(!Number.isInteger(p.progress)||p.progress<0||p.progress>100||!Number.isFinite(p.price)||p.price<0||!Number.isFinite(p.advance)||p.advance<0)throw new Error('Invalid project progress or payment.');
+    for(const k of ['start','deadline'])if(p[k]&&!/^\d{4}-\d{2}-\d{2}$/.test(p[k]))throw new Error('Project dates must be YYYY-MM-DD.');
+    if(p.start&&p.deadline&&p.deadline<p.start)throw new Error('Deadline cannot be before the start date.');
+    if(['Completed','Delivered'].includes(p.status))p.progress=100;
+    return p;
+  }
+  function parseProjects(rows){
+    if(!rows.length)throw new Error('Projects sheet is empty.');
+    checkHeader(rows[0],projectHeader,'Projects');
+    const seen=new Set(),out=[];
+    rows.slice(1).forEach((row,i)=>{
+      if(!row.some(v=>v!==''&&v!==null&&v!==undefined))return;
+      const p=cleanProject(Object.fromEntries(projectFields.map((k,j)=>[k,row[j]??''])));
+      if(seen.has(p.id))throw new Error('Duplicate project IDs in Projects sheet.');
+      seen.add(p.id);
+      out.push({...p,_rev:String(row[14]||''),_updated:String(row[15]||''),_deleted:row[16]===true||String(row[16]).toLowerCase()==='true',_row:i+2});
+    });
+    return out;
+  }
+  const projectRecords=async()=>parseProjects(await get('Projects!A:'+projectCols));
+  const projectRow=(p,deleted=false)=>{const data=cleanProject(p);return [...projectFields.map(k=>data[k]),uid(),new Date().toISOString(),deleted]};
+  const projectSignature=p=>JSON.stringify(projectFields.map(k=>cleanProject(p)[k]));
+  const appendProjects=values=>request(range('Projects!A:'+projectCols)+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{majorDimension:'ROWS',values});
+  async function saveProject(next,original){
+    const p=cleanProject(next),all=await projectRecords(),found=all.find(x=>x.id===p.id);
+    if(!original){
+      if(found){if(!found._deleted&&projectSignature(found)===projectSignature(p))return;throw new Error('Project ID already exists. Refresh first.');}
+      const client=(await records()).find(c=>c.id===p.clientId);
+      if(!client||client._deleted||!['Confirmed','Completed'].includes(client.status))throw new Error('Confirm the client before creating a project.');
+      p.clientName=client.name;
+      await appendProjects([projectRow(p)]);return;
+    }
+    if(!found||found._deleted)throw new Error('Project was removed on another device. Refresh first.');
+    if(p.clientId!==found.clientId)throw new Error('An existing project cannot be reassigned.');
+    if(found._rev!==original._rev||projectSignature(found)!==projectSignature(original)){
+      if(projectSignature(found)===projectSignature(p))return;
+      throw new Error('Project changed on another device. Close the form, sync and reopen it.');
+    }
+    await put('Projects!A'+found._row+':'+projectCols+found._row,[projectRow(p)]);
+  }
+  async function removeProject(original){
+    const found=(await projectRecords()).find(p=>p.id===original.id);
+    if(!found||found._deleted)return;
+    if(found._rev!==original._rev||projectSignature(found)!==projectSignature(original))throw new Error('Project changed on another device. Refresh and try again.');
+    await put('Projects!A'+found._row+':'+projectCols+found._row,[projectRow(found,true)]);
+  }
+  async function importProjects(projects){
+    if(!Array.isArray(projects))throw new Error('Invalid projects backup.');
+    const data=projects.map(cleanProject),known=new Set((await projectRecords()).map(p=>p.id)),pending=[];
+    for(const p of data)if(!known.has(p.id)){pending.push(projectRow(p));known.add(p.id);}
+    for(let i=0;i<pending.length;i+=100)await appendProjects(pending.slice(i,i+100));
+    return {added:pending.length,skipped:projects.length-pending.length};
+  }
   function authorize() {
     if(!configured())return Promise.reject(new Error('Fill in cloud-config.js with your OAuth client ID and spreadsheet ID first.'));
     if(!window.google?.accounts?.oauth2)return Promise.reject(new Error('Google sign-in is not loaded. Refresh and try again.'));
@@ -136,5 +205,5 @@
     });
   }
   function disconnect(){token='';expires=0;pending=null;}
-  window.MapCloud={configured,valid,authorize,initialize,read,saveClient,remove,saveSettings,importMissing,disconnect,uid,sheetUrl:()=> 'https://docs.google.com/spreadsheets/d/'+encodeURIComponent(config.spreadsheetId)+'/edit',refreshSeconds:Math.max(10,Number(config.refreshSeconds)||20)};
+  window.MapCloud={configured,valid,authorize,initialize,read,saveClient,remove,saveSettings,importMissing,saveProject,removeProject,importProjects,cleanProject,disconnect,uid,sheetUrl:()=> 'https://docs.google.com/spreadsheets/d/'+encodeURIComponent(config.spreadsheetId)+'/edit',refreshSeconds:Math.max(10,Number(config.refreshSeconds)||20)};
 })();

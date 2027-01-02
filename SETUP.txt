@@ -1,0 +1,119 @@
+MAP PROJECT CRM V2.0 — CLIENT & PROJECT MANAGEMENT
+=============================================
+GitHub Pages frontend + Google Sheets API + Google Identity Services.
+CONFIGURED PACKAGE: the OAuth Client ID and Sheet ID have been inserted in
+cloud-config.js. If your setup is already complete, start at step 4.
+
+1. BACK UP OLD DATA
+On EACH device that has the old CRM, open Settings & backup > Download backup.
+Keep each JSON file private. Do not commit backups or client data to GitHub.
+This new edition never reads or overwrites the old browser's local storage.
+
+2. CREATE A PRIVATE GOOGLE SHEET
+Open https://sheets.google.com and make a new blank spreadsheet, e.g.
+MAP PROJECT - DATABASE. Leave sharing Restricted; never publish the spreadsheet.
+Copy the spreadsheet ID (the part between /d/ and /edit in its URL).
+The app automatically creates Clients, Settings and Projects tabs and headers on first
+successful connect. Start with a new blank spreadsheet; existing tabs with
+these names must be blank or already have this application's exact headers.
+If multiple people use the CRM, share only this sheet with their Google accounts
+as Editors. No one without spreadsheet access can read/write from this app.
+
+3. SET UP GOOGLE API / AUTH
+Open https://console.cloud.google.com/ and create/select a project.
+Enable the Google Sheets API:
+https://console.cloud.google.com/apis/library/sheets.googleapis.com
+Open Google Auth Platform (OAuth consent screen), configure app branding,
+audience and contact information. For a personal Google account, use External,
+Testing, and add each authorized Google email under Test users.
+Under Data Access, configure the Google Sheets read/write scope:
+https://www.googleapis.com/auth/spreadsheets
+This is a sensitive scope that permits the app to access spreadsheets available
+to the signed-in account. The CRM itself uses only the configured spreadsheet.
+Use only trusted devices/accounts; consider a dedicated account for CRM use.
+If applicable, follow Google's consent and verification requirements.
+Create an OAuth client under Clients / Credentials: Web application.
+Add your exact GitHub Pages origin under Authorized JavaScript origins:
+  https://YOUR-GITHUB-USERNAME.github.io
+Use ONLY the origin, not the repository path or trailing slash.
+For a custom domain, use its HTTPS origin instead.
+No redirect URI is needed for this popup-based OAuth token flow.
+Copy the OAuth Client ID (ends in .apps.googleusercontent.com).
+Do not copy or share the OAuth client secret — it is not needed.
+
+Official API setup instructions:
+https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid
+https://developers.google.com/identity/oauth2/web/guides/use-token-model
+
+4. CONFIGURE AND DEPLOY
+Extract the ZIP. cloud-config.js is already configured; only edit it if you change the Google project or Sheet:
+  clientId: 'YOUR_CLIENT_ID.apps.googleusercontent.com'
+  spreadsheetId: 'YOUR_SHEET_ID'
+Only these public identifiers are needed in code; they are not credentials.
+Upload index.html, cloud-config.js and cloud-sync.js to your GitHub Pages
+repository's published folder. Keep their names and relative paths unchanged.
+If your existing page has a different filename and existing link, replace that
+page with index.html renamed to its previous filename (instead of changing URL).
+Commit and push. Wait for GitHub Pages to publish. Open the HTTPS page.
+Do not test by double-clicking the local HTML file — OAuth needs an allowed origin.
+
+5. CONNECT, MIGRATE AND CHECK
+Choose Connect Google account; select an authorized Google account and review
+Google's permissions. The app creates the schema on the first connection.
+On the old CRM, export backups from each device. In the new app,
+Settings & backup > Import old backup. Import one backup at a time.
+Existing client/project IDs, including deleted IDs, are skipped; old targets are not imported.
+Records with different IDs but the same business may need manual deduplication.
+Try creating a test client on the phone, open the same HTTPS URL on a laptop,
+authorize the same Google account or another sheet editor, then use Sync.
+Confirm the row appears in the Clients tab and on both devices.
+Automatic refresh is attempted every 20 seconds while the visible page is idle.
+Open forms pause auto-refresh so your typing is not interrupted.
+Use Sync for immediate refresh. Google access tokens expire; reconnect when asked.
+
+6. DATA SAFETY
+The Clients tab is the live client table, Settings stores campaign targets, and Projects stores all individual project records.
+The CRM writes raw cell values, so notes and phone numbers remain text.
+Deleted records are marked deleted=TRUE; they no longer appear in the CRM.
+In Sheets, use a filter view to hide deleted rows or sort for viewing.
+Don't physically sort, move, insert or delete table rows, rename headers/tabs,
+or change IDs/revisions while other devices are connected. Use CRM controls.
+Separate-device edits are checked against the latest record revision before
+saving; this prevents common stale overwrites. Google Sheets offers no atomic
+compare-and-write, so exact simultaneous edits to the same row can still have
+last-write-wins behavior. Avoid editing the same client at the same time.
+No offline-write queue; a failed write reports an error. Recheck before retrying.
+Google OAuth replaces the old Shamal/PIN screen. Google credentials are entered
+only on Google's own sign-in/consent UI. No private key, OAuth client secret,
+permanent access token, client data, Google password or PIN belongs in GitHub.
+The access token is kept in memory and cleared at sign-out/reload; Google account
+access to the sheet is independent of this app. To revoke consent completely,
+use your Google Account's third-party access settings.
+This is a private lightweight CRM, not a transactional database. Verify Google
+API quotas and terms; no billing account is required for typical Sheets API use.
+Keep regular backups privately.
+
+
+7. UPGRADING FROM CLOUD V1 TO V2
+Download a JSON backup from the old CRM and keep it privately. Replace the
+existing hosted HTML and cloud-sync.js with the new files; cloud-config.js has
+the same existing identifiers. Keep all three files in the same folder and
+preserve your current URL/HTML filename if different from index.html.
+Commit and push, then reload the website and reconnect Google. The new Projects
+tab is created automatically if missing. Do not rename or remove Clients or
+Settings; their existing schemas are unchanged. If a tab named Projects exists
+with different headers, the app stops rather than overwriting it.
+Confirmed and Completed clients automatically appear under Client profiles.
+A profile is derived from the existing client ID; it is not a duplicate client
+row. Open a profile and use Add project to record each real project separately.
+The projects have independent statuses: Pending, In Progress, On Hold,
+Under Review, Completed, Delivered, Cancelled. Completed/Delivered set progress
+to 100%. Start date and deadline are entered by the user. Project totals and
+payments are separate from the original client quotations; no automatic double
+counting or transfer of amounts is performed. The client status will not change
+automatically when a project is completed.
+Only confirmed/completed clients can receive new projects. If a client is
+removed or becomes unconfirmed, its existing project history remains available.
+Projects use soft delete. Project backup/restore merges active records by ID.
+Projects automatically sync via the same Google account and Sheet permissions.
+No new OAuth project, client ID or credentials are needed.
