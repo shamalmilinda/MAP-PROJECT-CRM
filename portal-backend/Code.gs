@@ -11,7 +11,7 @@ const STAGES = ['Pending','In Progress','On Hold','Under Review','Completed','De
 
 function doGet() {
   return HtmlService.createHtmlOutputFromFile('Portal')
-    .setTitle('MAP PROJECT | Client Portal')
+    .setTitle('ANIIMS SOLUTIONS | Client Portal')
     .addMetaTag('viewport','width=device-width, initial-scale=1');
 }
 function hash_(code) {
