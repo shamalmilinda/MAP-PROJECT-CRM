@@ -117,3 +117,11 @@ removed or becomes unconfirmed, its existing project history remains available.
 Projects use soft delete. Project backup/restore merges active records by ID.
 Projects automatically sync via the same Google account and Sheet permissions.
 No new OAuth project, client ID or credentials are needed.
+
+8. UPGRADING FROM CLOUD V2 TO V3 — CLIENT PORTAL
+See PORTAL-SETUP.txt for the new read-only client portal deployment and
+verification steps. It uses the existing Projects and Clients tabs, while
+PortalAccess stores temporary hashed access codes separately. The portal
+backend is deployed to Apps Script; the CRM frontend remains on GitHub Pages.
+No database migration is needed. Portal access is disabled in the admin
+interface until portalUrl has been configured in cloud-config.js.

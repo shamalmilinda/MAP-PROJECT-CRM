@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><base target="_top"><meta charset="utf-8"><meta name="color-scheme" content="dark">
+<style>
+:root{--bg:#0e161d;--surface:#15222c;--border:#30404c;--text:#eaf0f3;--muted:#9eb1bf;--accent:#b4f36b;--warn:#fbc66a;--blue:#8cc8ff}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}button,input{font:inherit}button{cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}header{border-bottom:1px solid var(--border);background:#111c24}header .shell{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:17px;padding-bottom:17px}.shell{max-width:1080px;margin:auto;padding:0 24px}.brand{display:flex;gap:12px;align-items:center;font-size:14px;font-weight:800;letter-spacing:.8px}.mark{width:38px;height:38px;display:grid;place-items:center;background:var(--accent);color:#142115;font-size:21px;font-weight:900;border-radius:10px}.brand small{display:block;color:var(--muted);font-size:11px;letter-spacing:1.4px;font-weight:600}main{padding:42px 0 56px}section[hidden],button[hidden],div[hidden]{display:none!important}.panel{background:var(--surface);border:1px solid var(--border);border-radius:15px;padding:24px}.login{max-width:450px;margin:55px auto}.eyebrow{color:var(--accent);text-transform:uppercase;font-size:11px;font-weight:700;letter-spacing:1.4px}h1{font-size:clamp(26px,4vw,36px);line-height:1.15;margin:8px 0 12px}h2{font-size:19px;margin:0}p{color:var(--muted)}label{display:block;font-weight:600;margin:24px 0 7px}input{width:100%;color:var(--text);background:#0f1920;border:1px solid var(--border);border-radius:9px;padding:12px}input:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.btn{padding:10px 15px;border-radius:9px;background:transparent;color:var(--text);border:1px solid var(--border);font-weight:650}.primary{background:var(--accent);color:#182819;border-color:var(--accent)}.login .primary{width:100%;margin-top:16px}.message{min-height:24px;color:var(--warn);font-size:13px}.top{display:flex;justify-content:space-between;align-items:flex-start;gap:15px;margin:0 0 25px}.top p{margin:5px 0}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:26px}.stat{border:1px solid var(--border);background:var(--surface);padding:16px;border-radius:12px}.stat span{color:var(--muted);font-size:12px}.stat strong{display:block;font-size:27px;color:var(--accent);margin-top:4px}.projects{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:14px}.project{min-width:0}.project h2{overflow-wrap:anywhere;margin:8px 0 12px}.badge{font-size:12px;font-weight:700;border:1px solid #687e9055;background:#687e9020;padding:5px 10px;border-radius:20px;display:inline-block;white-space:nowrap}.badge[data-state="Pending"],.badge[data-state="On Hold"]{color:var(--warn);background:#fbc66a16;border-color:#fbc66a44}.badge[data-state="In Progress"],.badge[data-state="Under Review"]{color:var(--blue);background:#8cc8ff16;border-color:#8cc8ff44}.badge[data-state="Completed"],.badge[data-state="Delivered"]{color:var(--accent);background:#b4f36b16;border-color:#b4f36b44}.badge[data-state="Cancelled"]{color:#ff9ca4}.service{font-size:12px;color:var(--muted);overflow-wrap:anywhere}.dates{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0}.dates small{display:block;color:var(--muted)}.dates strong{font-size:14px}.progresslabel{display:flex;justify-content:space-between;color:var(--muted);font-size:12px}.track{height:8px;background:#354653;border-radius:99px;overflow:hidden;margin-top:8px}.fill{height:100%;background:var(--accent);border-radius:99px}.sync{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:12px;margin-top:8px}.sync:before{content:'';width:7px;height:7px;border-radius:50%;background:var(--accent)}.note{font-size:12px;color:var(--muted);margin-top:22px}.empty{grid-column:1/-1;text-align:center;color:var(--muted)}@media(max-width:620px){.shell{padding-left:16px;padding-right:16px}.projects{grid-template-columns:1fr}.stats{gap:7px}.stat{padding:11px}.stat strong{font-size:22px}.panel{padding:18px}.login{margin:25px auto}.top{flex-wrap:wrap}main{padding-top:25px}.btn{font-size:13px}.brand{font-size:12px}}
+</style></head><body>
+<header><div class="shell"><div class="brand"><div class="mark">M</div><div>MAP PROJECT<small>CLIENT PORTAL</small></div></div><button id="logout" class="btn" hidden>Sign out</button></div></header>
+<main class="shell"><section id="login" class="panel login"><div class="eyebrow">Private client access</div><h1>Track your projects</h1><p>Enter the private access code provided by your project manager.</p><form id="form"><label for="code">Access code</label><input id="code" type="password" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Paste your access code" maxlength="80"><button class="btn primary" id="submit">View my projects</button></form><p id="error" class="message" role="status"></p></section>
+<section id="dashboard" hidden><div class="top"><div><div class="eyebrow">Your workspace</div><h1 id="name"></h1><div id="sync" class="sync" role="status"></div></div><button id="refresh" class="btn">Refresh</button></div><div class="stats"><div class="stat"><span>Total projects</span><strong id="total">0</strong></div><div class="stat"><span>In progress</span><strong id="open">0</strong></div><div class="stat"><span>Completed</span><strong id="complete">0</strong></div></div><h2>Your projects</h2><div class="projects" id="projects"></div><p class="note" id="expires"></p></section></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);let secret='',generation=0,pending=false,timer=null;
+function element(tag,cls,value){const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=value;return e;}
+const completed=p=>['Completed','Delivered'].includes(p.status);
+function show(data){
+  $('name').textContent=data.clientName;
+  $('total').textContent=data.projects.length;
+  $('open').textContent=data.projects.filter(p=>p.status==='In Progress').length;
+  $('complete').textContent=data.projects.filter(completed).length;
+  $('projects').replaceChildren();
+  for(const p of data.projects){
+    const card=element('article','panel project'),service=element('div','service',p.service||'Project'),title=element('h2','',p.name);
+    const badge=element('span','badge',p.status);badge.dataset.state=p.status;
+    const dates=element('div','dates');
+    for(const [label,value] of [['Start date',p.start],['Deadline',p.deadline]]){const block=element('div');block.append(element('small','',label),element('strong','',value||'Not set'));dates.append(block);}
+    const progress=element('div','progresslabel');progress.append(element('span','','Progress'),element('strong','',p.progress+'%'));
+    const track=element('div','track'),fill=element('div','fill');fill.style.width=Math.max(0,Math.min(100,p.progress))+'%';track.append(fill);
+    card.append(service,title,badge,dates,progress,track);$('projects').append(card);
+  }
+  if(!data.projects.length)$('projects').append(element('div','panel empty','No projects have been added yet.'));
+  $('expires').textContent='Access expires '+new Date(data.expiresAt).toLocaleString()+'. Contact your project manager for a new code when needed.';
+  $('sync').textContent='Updated '+new Date().toLocaleTimeString()+' · refreshes every 30 seconds when visible';
+  $('login').hidden=true;$('dashboard').hidden=false;$('logout').hidden=false;$('code').value='';$('error').textContent='';
+}
+function signOut(message=''){
+  generation++;pending=false;secret='';clearInterval(timer);timer=null;$('dashboard').hidden=true;$('logout').hidden=true;$('projects').replaceChildren();$('name').textContent='';$('login').hidden=false;$('submit').disabled=false;$('refresh').disabled=false;$('code').value='';$('error').textContent=message;
+}
+function load(){
+  if(!secret||pending)return;
+  pending=true;const call=++generation;
+  $('submit').disabled=true;$('refresh').disabled=true;
+  if(!$('login').hidden)$('error').textContent='Checking access…';else $('sync').textContent='Refreshing…';
+  const finish=()=>{pending=false;$('refresh').disabled=false;$('submit').disabled=false;};
+  const failure=()=>{if(call!==generation)return;signOut('Could not connect. Please try again.');};
+  if(!window.google?.script?.run){failure();return;}
+  google.script.run.withSuccessHandler(data=>{
+    if(call!==generation)return;finish();
+    if(!data||!data.ok){signOut(data?.reason==='access'?'Code is invalid, expired or revoked. Ask your project manager for a new code.':'Project information is temporarily unavailable. Please try again.');return;}
+    show(data);
+    if(!timer)timer=setInterval(()=>{if(!document.hidden)load()},30000);
+  }).withFailureHandler(failure).getPortal(secret);
+}
+$('form').addEventListener('submit',e=>{e.preventDefault();const code=$('code').value.trim().toLowerCase();if(!/^[a-f0-9]{64}$/.test(code)){$('error').textContent='Enter the full 64-character access code.';return;}secret=code;load();});
+$('logout').addEventListener('click',()=>signOut());$('refresh').addEventListener('click',load);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&secret)load();});
+</script></body></html>

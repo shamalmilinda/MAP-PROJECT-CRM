@@ -185,6 +185,54 @@
     for(let i=0;i<pending.length;i+=100)await appendProjects(pending.slice(i,i+100));
     return {added:pending.length,skipped:projects.length-pending.length};
   }
+  // Portal access lives in a separate private tab; plaintext codes never enter Sheets.
+  const portalHeader=['clientId','codeHash','expiresAt','active','updatedAt'];
+  async function portalRecords(){
+    const meta=await request('?fields=sheets(properties(title,sheetId))');
+    if(!meta.sheets.some(s=>s.properties.title==='PortalAccess')){
+      try{await request(':batchUpdate','POST',{requests:[{addSheet:{properties:{title:'PortalAccess',gridProperties:{frozenRowCount:1}}}}]});}
+      catch(e){const latest=await request('?fields=sheets(properties(title))');if(!latest.sheets.some(s=>s.properties.title==='PortalAccess'))throw e;}
+    }
+    let rows=await get('PortalAccess!A:E');
+    if(!rows.length){await put('PortalAccess!A1:E1',[portalHeader]);rows=[portalHeader];}
+    checkHeader(rows[0],portalHeader,'PortalAccess');
+    const seen=new Set(),out=[];
+    rows.slice(1).forEach((r,i)=>{
+      if(!r.some(v=>v!==''&&v!==null&&v!==undefined))return;
+      const id=String(r[0]||'');
+      if(!id||seen.has(id))throw new Error('Invalid or duplicate client ID in PortalAccess. Resolve the sheet before proceeding.');
+      seen.add(id);out.push({id,hash:String(r[1]||''),expiresAt:Number(r[2]||0),active:r[3]===true||String(r[3]).toLowerCase()==='true',row:i+2});
+    });
+    return out;
+  }
+  const portalAppend=values=>request(range('PortalAccess!A:E')+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{majorDimension:'ROWS',values});
+  async function portalInfo(id){
+    const r=(await portalRecords()).find(r=>r.id===id);
+    return {active:!!r?.active&&r.expiresAt>Date.now(),expiresAt:r?.expiresAt||0};
+  }
+  const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  async function portalGrant(id){
+    const c=(await records()).find(x=>x.id===id);
+    if(!c||c._deleted||!['Confirmed','Completed'].includes(c.status))throw new Error('Only active confirmed clients can receive portal access.');
+    const existing=(await portalRecords()).find(x=>x.id===id);
+    const code=hex(crypto.getRandomValues(new Uint8Array(32)));
+    const hash=hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code))));
+    const expiresAt=Date.now()+30*24*60*60*1000;
+    const row=[id,hash,expiresAt,true,new Date().toISOString()];
+    if(existing)await put('PortalAccess!A'+existing.row+':E'+existing.row,[row]);
+    else await portalAppend([row]);
+    // Check for races or unexpected duplicate records before returning a code.
+    const check=(await portalRecords()).find(x=>x.id===id);
+    if(!check||check.hash!==hash||!check.active)throw new Error('Access changed on another device. Please generate a new code.');
+    return {code,expiresAt};
+  }
+  async function portalRevoke(id){
+    const r=(await portalRecords()).find(x=>x.id===id);
+    if(r)await put('PortalAccess!A'+r.row+':E'+r.row,[[id,'',0,false,new Date().toISOString()]]);
+  }
+  function portalUrl(){
+    try{const u=new URL(config.portalUrl);return u.protocol==='https:'&&u.hostname==='script.google.com'&&/^\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(u.pathname)&&!u.search&&!u.hash?u.href:'';}catch{return '';}
+  }
   function authorize() {
     if(!configured())return Promise.reject(new Error('Fill in cloud-config.js with your OAuth client ID and spreadsheet ID first.'));
     if(!window.google?.accounts?.oauth2)return Promise.reject(new Error('Google sign-in is not loaded. Refresh and try again.'));
@@ -205,5 +253,5 @@
     });
   }
   function disconnect(){token='';expires=0;pending=null;}
-  window.MapCloud={configured,valid,authorize,initialize,read,saveClient,remove,saveSettings,importMissing,saveProject,removeProject,importProjects,cleanProject,disconnect,uid,sheetUrl:()=> 'https://docs.google.com/spreadsheets/d/'+encodeURIComponent(config.spreadsheetId)+'/edit',refreshSeconds:Math.max(10,Number(config.refreshSeconds)||20)};
+  window.MapCloud={configured,valid,authorize,initialize,read,saveClient,remove,saveSettings,importMissing,saveProject,removeProject,importProjects,cleanProject,portalInfo,portalGrant,portalRevoke,portalUrl,disconnect,uid,sheetUrl:()=> 'https://docs.google.com/spreadsheets/d/'+encodeURIComponent(config.spreadsheetId)+'/edit',refreshSeconds:Math.max(10,Number(config.refreshSeconds)||20)};
 })();

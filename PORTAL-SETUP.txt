@@ -1,0 +1,115 @@
+MAP PROJECT CRM V3 — CLIENT PORTAL SETUP
+=======================================
+
+Your existing CRM stays on GitHub Pages and uses its current private Google
+Sheet. The separate read-only client portal is hosted as a Google Apps Script
+web app. No new database or paid hosting is added; Google quotas still apply.
+The existing Clients, Settings and Projects headers remain unchanged.
+
+FIRST: export a private CRM backup. Keep the Google Sheet sharing Restricted.
+Do not share the spreadsheet with customers, publish it, or copy client data
+into a GitHub repository. Use a Google account that is authorized to read it.
+
+STEP 1 — Create the portal backend
+1. Go to https://script.google.com/ using your CRM Google account.
+2. Click New project. Rename it MAP PROJECT CLIENT PORTAL.
+3. Open Code.gs in the editor, replace its default content with the full
+   contents of portal-backend/Code.gs included in this ZIP. The existing
+   spreadsheet ID is already set. Change it only if you change your database.
+4. Next to Files, click +, choose HTML, and name it Portal (without .html).
+   Replace its default content with portal-backend/Portal.html.
+5. Open Project Settings (gear icon): enable "Show appsscript.json manifest
+   file in editor". Return to Editor, open appsscript.json, and replace its
+   contents with portal-backend/appsscript.json. Save all three files.
+   This manifest enables the Advanced Google Sheets Service and requests
+   only the spreadsheets.readonly OAuth scope.
+   With a default Apps Script Cloud project the Advanced service is typically
+   enabled automatically. If your project uses an existing standard Cloud
+   project, check that the Google Sheets API is enabled there.
+   Check Services in the editor: Sheets should appear.
+6. Click Deploy > New deployment. Select Web app.
+   Description: Client Portal V1
+   Execute as: Me (the deploying Google account)
+   Who has access: Anyone (the portal itself is public, data is NOT).
+   If this option is unavailable for your account, stop: don't change your
+   Sheet sharing to compensate. An administrator may manage account access.
+7. Click Deploy. Review Google's authorization prompts; authorize the script
+   only if it's your own project and the requested permission is read-only.
+   Copy the Web app URL ending in /exec, NOT the /dev test URL.
+   Don't share any Google credentials or other secrets.
+
+STEP 2 — Upgrade your existing GitHub CRM
+1. Open cloud-config.js from this ZIP. Leave its clientId, spreadsheetId and
+   refreshSeconds unchanged. Put the /exec URL into portalUrl, for example:
+   portalUrl: 'https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec'
+2. Replace the three previously hosted files: index.html, cloud-sync.js,
+   cloud-config.js in your GitHub repository (keep your original HTML filename
+   if different). Keep all three in the same directory. Commit/push normally.
+   Do not upload codes, backups, or client data. The portal-backend folder
+   belongs in Apps Script, not the GitHub public website.
+3. Open the CRM after GitHub Pages publishes; reconnect Google.
+
+STEP 3 — Give a client access
+1. Open Client profiles > select a Confirmed or Completed client's profile.
+2. Click Client portal. The first time this runs the CRM creates PortalAccess
+   in the private Sheet with headers: clientId, codeHash, expiresAt, active,
+   updatedAt. Keep these columns and row ordering unchanged.
+3. Click Generate / replace code, confirm, then copy both portal URL and
+   private access code. Provide them privately to that particular client.
+   The code is shown only once. A new code invalidates the previous code.
+4. The client opens the portal URL and pastes their code. No Google Sheet
+   access or Google account is required when anonymous deployment is available.
+   The portal is read only. It shows the client's business name, their own
+   project names, service, status, progress, start date, and deadline.
+5. Update project status/progress normally in CRM. Once saved to Sheets,
+   click Refresh in the portal or wait up to 30 seconds on the visible page.
+   No separate copy of project data is needed. No WhatsApp messages are sent.
+
+STEP 4 — Test before issuing real codes
+Create two fictional confirmed clients A and B with one test project each.
+Generate separate codes for A and B, open the portal in a private browser
+window, and confirm A shows only A's project and B shows only B's project.
+Update A's project status in CRM, then refresh A's portal.
+Revoke A's access and refresh A's portal: it must deny access and clear data.
+Generate a replacement code: prior code must fail, replacement must work.
+Test a made-up or incomplete code. It must fail.
+Remove test data using the CRM. Do not physically sort the underlying tables.
+
+SECURITY / LIMITS
+- Access codes are randomly generated 256-bit bearer credentials; only their
+  SHA-256 hashes are stored privately. Anyone possessing a valid code can see
+  that client's permitted projects. Avoid sending codes through public channels.
+- Codes expire after 30 days. You can rotate/revoke them from Client profile.
+  Losing a code is handled by generating a new one.
+- No browser persistent storage for the code; reload/sign out requires re-entry.
+  Revocation is checked on every request; a previously displayed or copied
+  result cannot be taken back. The visible page refreshes every 30 seconds.
+- All filtering is server-side. Contact details, notes, payments, file URLs,
+  client IDs, hashes and other clients' records never appear in portal responses.
+  Deleted/unconfirmed clients and deleted projects are excluded.
+- Access uses a possession-based code, not identity-verified client accounts.
+  The web app executes as the deploying account, so keep its source restricted,
+  review the exact read-only scope and do not add arbitrary data-return methods.
+- Public access can consume Apps Script/Sheets quotas; suitable for a small CRM.
+  There is no guaranteed uptime or real-time push, and no production security
+  audit. If unavailable, the portal clears project data and asks for login again.
+- The original CRM uses Google OAuth. Sharing the CRM spreadsheet with a client
+  would bypass portal restrictions, so never share it with clients.
+- If a PortalAccess tab already exists with wrong headers or duplicate client
+  IDs, operations fail closed. Back up the sheet and resolve duplicates with
+  other CRM editors disconnected before continuing.
+- Avoid simultaneous code rotation/revocation by different admins; Sheets does
+  not offer atomic compare-and-write. A second grant replaces the prior grant.
+- To disable the entire portal, in Apps Script manage deployments and archive
+  the deployment. When editing backend files later, create a new deployment
+  version via Manage deployments rather than creating a different public URL.
+- Local tests: tests/portal-test.cjs checks access isolation against mocked
+  Sheets API data, expiry, revocation and private-field exclusion. Node syntax
+  checks passed. tests/ui-test.cjs is an optional browser smoke test; this
+  environment did not have a functional Chromium binary, so it has not run.
+  Live Google authorization/deployment and browser behavior still need testing.
+
+Official setup documentation:
+https://developers.google.com/apps-script/guides/web
+https://developers.google.com/apps-script/advanced/sheets
+https://developers.google.com/apps-script/concepts/manifests
